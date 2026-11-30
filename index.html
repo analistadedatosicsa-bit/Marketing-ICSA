@@ -4187,24 +4187,38 @@ const SALONES_ENDPOINTS = [
   'https://script.google.com/macros/s/AKfycbzmeLOmDhImwXX0xh-Bjkrj6IEoYAse35GCxYsLC9SGNz7wmU0RdYe2h0Jtyk7xQlM/exec'
 ];
 
+/* Cada URL se pide primero SIN cookies de Google (crossorigin="anonymous"),
+ * igual que en una ventana de incógnito. Con varias cuentas de Google abiertas
+ * en el navegador, la petición con cookies se desvía a /u/1/ y Apps Script
+ * responde con una página de error en vez de los datos: por eso en incógnito
+ * cargaba y en la ventana normal no. Si la petición sin cookies falla, se
+ * reintenta con cookies, como antes. El parámetro _t evita respuestas guardadas
+ * en caché del navegador. */
 function icsaBuscar(candidatas, valida, extra){
+  const pasos = [];
+  candidatas.forEach(url => { pasos.push([url, true]); pasos.push([url, false]); });
   return new Promise(resolve => {
     let i = 0;
     (function intentar(){
-      if(i >= candidatas.length) return resolve(null);
-      const url = candidatas[i++];
+      if(i >= pasos.length) return resolve(null);
+      const [url, anonimo] = pasos[i++];
       const cb = 'icsaCb' + Math.random().toString(36).slice(2);
       let listo = false;
-      const t = setTimeout(()=>{ if(!listo){ limpiar(); intentar(); } }, 30000);
+      const t = setTimeout(()=>{ if(!listo){ limpiar(); intentar(); } }, anonimo ? 20000 : 30000);
       function limpiar(){
         listo = true; clearTimeout(t);
         try{ delete window[cb]; }catch(e){}
         const el = document.getElementById(cb); if(el) el.remove();
       }
-      window[cb] = d => { limpiar(); valida(d) ? resolve({url, datos:d}) : intentar(); };
+      window[cb] = d => {
+        limpiar();
+        if (valida(d)) resolve({url, datos:d});
+        else { if (anonimo) i++; intentar(); }   // respondió pero no sirve: no repetir con cookies
+      };
       const sc = document.createElement('script');
       sc.id = cb;
-      sc.src = url + '?callback=' + cb + (extra || '');
+      if (anonimo) sc.crossOrigin = 'anonymous';
+      sc.src = url + '?callback=' + cb + (extra || '') + '&_t=' + Date.now();
       sc.onerror = () => { limpiar(); intentar(); };
       document.body.appendChild(sc);
     })();
