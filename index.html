@@ -542,6 +542,10 @@
     font-size:13.5px; font-weight:600; color:#1B1D22; background:var(--good); border-radius:8px; padding:9px 15px;
     text-decoration:none; box-shadow:0 2px 0 rgba(0,0,0,.25); transition:filter .12s; }
   .btn-excel:hover{ filter:brightness(1.1); }
+  .pill.estado{ font-family:'IBM Plex Mono',monospace; font-size:11.5px; border-radius:999px; padding:6px 12px;
+    background:rgba(154,160,172,.14); color:var(--ink-soft); border:1px solid var(--line); }
+  .pill.estado.vivo{ background:var(--good-dim); color:var(--good); border-color:rgba(111,207,151,.35); }
+  .pill.estado.alerta{ background:var(--bad-dim); color:var(--bad); border-color:rgba(239,100,97,.4); font-weight:600; }
   .btn-excel:focus-visible{ outline:2px solid var(--pine); outline-offset:2px; }
   .mix-col{ color:var(--ink-soft); font-size:13px; }
   .mix-col.ec{ color:var(--pending); font-style:normal; }
@@ -957,6 +961,7 @@
       <div class="doc-sub">Seguimiento de matrículas contra la meta del año, mes a mes y por programa.</div>
       <div class="status-row">
         <a class="btn-excel" href="https://docs.google.com/spreadsheets/d/1uqhm11oJnRSj2mMuvjpeUjdPsSkqS8x5mplW0n_3vEo/edit?pli=1&amp;gid=565726819#gid=565726819" target="_blank" rel="noopener"><span aria-hidden="true">📊</span> Abrir el listado de matrículas de ICSA Barranquilla</a>
+        <span class="pill estado" id="estado-barranquilla" data-corte="">⟳ consultando la hoja…</span>
         
         
       </div>
@@ -1028,6 +1033,7 @@
       <div class="doc-sub">Seguimiento de matrículas contra la meta del año, mes a mes y por programa.</div>
       <div class="status-row">
         <a class="btn-excel" href="https://docs.google.com/spreadsheets/d/1k67bIwiagUC43P7JG8nGvibLcpu-8MgvovRY3LjqPcE/edit?pli=1&amp;gid=1273172987#gid=1273172987" target="_blank" rel="noopener"><span aria-hidden="true">📊</span> Abrir el listado de matrículas de Sin Fronteras Riohacha</a>
+        <span class="pill estado" id="estado-riohacha" data-corte="27 de noviembre">⟳ consultando la hoja…</span>
         
         
       </div>
@@ -1994,6 +2000,7 @@
       <div class="doc-sub">Seguimiento de matrículas contra la meta del año, mes a mes y por programa.</div>
       <div class="status-row">
         <a class="btn-excel" href="https://docs.google.com/spreadsheets/d/1sisk_v-vmcfYqbnHPnjV2zBanrCXO65y95L2_vOgYGs/edit?gid=1020732340#gid=1020732340" target="_blank" rel="noopener"><span aria-hidden="true">📊</span> Abrir el listado de matrículas de Sin Fronteras Maicao</a>
+        <span class="pill estado" id="estado-maicao" data-corte="26 de noviembre">⟳ consultando la hoja…</span>
         
         
       </div>
@@ -4009,6 +4016,35 @@ function tableroAsesores(d) {
   return h;
 }
 
+/* Aviso arriba de cada sede: en vivo con la hora de la última actualización,
+   o en rojo si el dato está viejo o si se está mostrando el corte manual. */
+const HORAS_VIEJO = 2;   // más de 2 h sin recalcular = desactualizado (el activador corre cada 30 min)
+function fechaHora(iso) {
+  return new Date(iso).toLocaleString('es-CO', { weekday: 'long', day: 'numeric', month: 'long',
+                                                 hour: 'numeric', minute: '2-digit' });
+}
+function avisoSede(sede, generado, error) {
+  const el = document.getElementById('estado-' + sede);
+  if (!el) return;
+  el.classList.remove('vivo', 'alerta');
+  if (error) {
+    el.classList.add('alerta');
+    el.textContent = el.dataset.corte
+      ? '⚠ No está actualizado · se muestra el corte manual del ' + el.dataset.corte
+      : '⚠ No está actualizado · no se pudo consultar la hoja';
+    el.title = error;
+    return;
+  }
+  const horas = generado ? (Date.now() - new Date(generado).getTime()) / 36e5 : null;
+  if (horas === null || horas > HORAS_VIEJO) {
+    el.classList.add('alerta');
+    el.textContent = '⚠ Desactualizado · última actualización: ' + (generado ? fechaHora(generado) : 'sin fecha');
+  } else {
+    el.classList.add('vivo');
+    el.textContent = '● En vivo · actualizado el ' + fechaHora(generado);
+  }
+}
+
 async function cargarAdmisiones() {
   const slots = Array.from(document.querySelectorAll('.adm-slot'));
   if (!slots.length) return;   // ninguna sede en vivo en esta versión
@@ -4048,6 +4084,7 @@ async function cargarAdmisiones() {
       const d = data.sedes && data.sedes[sede];
       if (!d) throw new Error('La respuesta no trae datos de esta sede');
       if (d.error) throw new Error(d.error);
+      avisoSede(sede, d.generado || data.generado, null);
       quitarEducacionContinuada(d);
       slot.innerHTML = seccion(sede, d);
       conectarDesplegables(slot);
@@ -4072,6 +4109,7 @@ async function cargarAdmisiones() {
         if (tag && mesTxt) tag.textContent = mesTxt;
       }
     } catch (err) {
+      avisoSede(sede, null, err.message);
       if (slot.dataset.fallback) {          // se queda el último corte manual, sin mensaje de error
         console.warn('Admisiones en vivo de ' + sede + ' no disponibles: ' + err.message);
         return;
